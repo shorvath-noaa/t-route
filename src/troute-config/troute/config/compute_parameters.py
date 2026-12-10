@@ -279,7 +279,7 @@ class StreamflowDA(BaseModel):
 
 class ReservoirPersistenceDA(BaseModel):
     """
-    Parameters controlling persistence reservoir DA. This if for USGS/USACE reservoirs.
+    Parameters controlling persistence reservoir DA. This if for USGS/USACE/USBR reservoirs.
     """
     reservoir_persistence_usgs: bool = False
     """
@@ -288,6 +288,11 @@ class ReservoirPersistenceDA(BaseModel):
     reservoir_persistence_usace: bool = False
     """
     If True, USACE reservoirs will perform data assimilation.
+    """
+    reservoir_persistence_usbr: bool = False
+    """
+    If True, USBR reservoirs will perform data assimilation. A lake is a USBR reservoir
+    when a 'usbr-' gage hydrolocation sits on its outlet. Needs usbr_timeslices_folder.
     """
     reservoir_persistence_greatLake: bool = False
     """
@@ -372,6 +377,20 @@ class DataAssimilationParameters(BaseModel, extra='ignore'):
     """
     Directory path to usace timeslice files.
     NOTE: required for USACE reservoir DA
+    """
+    usbr_timeslices_folder: Optional[DirectoryPath] = None
+    """
+    Directory path to usbr timeslice files.
+    NOTE: required for USBR reservoir DA
+
+    Files are named YYYY-MM-DD_HH:MM:SS.15min.usbrTimeSlice.ncdf, with the time stamp on
+    the 15-minute grid. Files may be sparse (for example one per day). Variables are the
+    same as in USGS TimeSlice files: stationId (USBR RISE location id as text, matching
+    the 'usbr-' hydrolocation), time, discharge and discharge_quality. The discharge
+    variable must carry a units attribute: 'm^3/s' is used as is, and 'ft^3/s' (or 'cfs')
+    is converted to m^3/s. Stamp each value with the time it became known (a daily mean
+    at the end of its day) and write it to one slice only, so it is never used before it
+    existed.
     """
     canada_timeslices_folder: Optional[DirectoryPath] = None
     """

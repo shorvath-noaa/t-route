@@ -1047,6 +1047,16 @@ def get_usgs_df_from_csv(usgs_csv, routelink_subset_file, index_col="link"):
     return usgs_df
 
 
+CFS_TO_CMS = 0.028316846592  # cubic feet to cubic meters (1 ft = 0.3048 m)
+
+
+def _is_cfs(units):
+    """Return True if a units string names cubic feet per second."""
+    u = str(units).lower().replace(' ', '').replace('**', '^')
+    u = u.replace('s^-1', '/s').replace('s-1', '/s').replace('/sec', '/s')
+    return u in ('ft^3/s', 'ft3/s', 'cfs', 'cubicfeetpersecond')
+
+
 def _read_timeslice_file(f):
 
     with netCDF4.Dataset(
@@ -1056,6 +1066,10 @@ def _read_timeslice_file(f):
     ) as ds:
         
         discharge = ds.variables['discharge'][:].filled(fill_value = np.nan)
+        # Discharge labeled in cubic feet per second is converted to m3/s. Any other
+        # label, or none, is read as m3/s.
+        if _is_cfs(getattr(ds.variables['discharge'], 'units', '')):
+            discharge = discharge * CFS_TO_CMS
         stns      = ds.variables['stationId'][:].filled(fill_value = np.nan)
         t         = ds.variables['time'][:].filled(fill_value = np.nan)
         qual      = ds.variables['discharge_quality'][:].filled(fill_value = np.nan)

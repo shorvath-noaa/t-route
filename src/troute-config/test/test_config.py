@@ -31,3 +31,27 @@ def test_naive_deserialization(file: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.chdir(file.parent)
     data = yaml.load(file.read_text(), Loader=yaml.Loader)
     Config(**data)
+
+
+def _hfv4_da_config(monkeypatch: pytest.MonkeyPatch) -> dict:
+    case = ROOT_TEST_DIR / "LowerColorado_TX_v4"
+    monkeypatch.chdir(case)
+    return yaml.safe_load((case / "test_AnA_V4_HYFeature.yaml").read_text())
+
+
+def test_usbr_reservoir_da_keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    data = _hfv4_da_config(monkeypatch)
+    da = data["compute_parameters"]["data_assimilation_parameters"]
+    da["reservoir_da"]["reservoir_persistence_da"]["reservoir_persistence_usbr"] = True
+    da["usbr_timeslices_folder"] = str(tmp_path)
+    da = Config(**data).dict()["compute_parameters"]["data_assimilation_parameters"]
+    assert da["reservoir_da"]["reservoir_persistence_da"]["reservoir_persistence_usbr"] is True
+    assert Path(da["usbr_timeslices_folder"]) == tmp_path
+
+
+def test_usbr_reservoir_da_needs_folder(monkeypatch: pytest.MonkeyPatch):
+    data = _hfv4_da_config(monkeypatch)
+    da = data["compute_parameters"]["data_assimilation_parameters"]
+    da["reservoir_da"]["reservoir_persistence_da"]["reservoir_persistence_usbr"] = True
+    with pytest.raises(ValueError, match="usbr_timeslices_folder"):
+        Config(**data)

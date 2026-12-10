@@ -34,6 +34,7 @@ class AbstractDA(ABC):
     __slots__ = ["_usgs_df", "_last_obs_df", "_da_parameter_dict",
                  "_reservoir_usgs_df", "_reservoir_usgs_param_df", 
                  "_reservoir_usace_df", "_reservoir_usace_param_df",
+                 "_reservoir_usbr_df", "_reservoir_usbr_param_df",
                  "_reservoir_rfc_df", "_reservoir_rfc_synthetic",
                  "_reservoir_rfc_param_df", "_great_lakes_df", "_great_lakes_param_df",
                  "_dateNull", 
@@ -66,7 +67,7 @@ class AbstractDA(ABC):
 # -----------------------------------------------------------------------------
 # Base DA class definitions:
 #   1. NudgingDA: streamflow nudging from usgs gages
-#   2. PersistenceDA: USGS and USACE reservoir persistence
+#   2. PersistenceDA: USGS, USACE and USBR reservoir persistence
 #   3. RFCDA: RFC forecasts for reservoirs
 # -----------------------------------------------------------------------------
 class NudgingDA(AbstractDA):
@@ -295,9 +296,11 @@ class PersistenceDA(AbstractDA):
         # check if user explictly requests USGS and/or USACE reservoir DA
         usgs_persistence  = False
         usace_persistence = False
+        usbr_persistence = False
         if reservoir_da_parameters:
             usgs_persistence  = reservoir_da_parameters.get('reservoir_persistence_usgs', False)
             usace_persistence = reservoir_da_parameters.get('reservoir_persistence_usace', False)
+            usbr_persistence = reservoir_da_parameters.get('reservoir_persistence_usbr', False)
 
         #--------------------------------------------------------------------------------
         # Assemble Reservoir dataframes
@@ -306,6 +309,8 @@ class PersistenceDA(AbstractDA):
         reservoir_usgs_param_df = pd.DataFrame()
         reservoir_usace_df = pd.DataFrame()
         reservoir_usace_param_df = pd.DataFrame()
+        reservoir_usbr_df = pd.DataFrame()
+        reservoir_usbr_param_df = pd.DataFrame()
 
         if not from_files:
 
@@ -529,11 +534,27 @@ class PersistenceDA(AbstractDA):
             else:
                 reservoir_usace_df = pd.DataFrame()
                 reservoir_usace_param_df = pd.DataFrame()
+
+            if usbr_persistence:
+                (
+                    reservoir_usbr_df,
+                    reservoir_usbr_param_df
+                ) = _create_reservoir_df(
+                    data_assimilation_parameters,
+                    reservoir_da_parameters,
+                    streamflow_da_parameters,
+                    run_parameters,
+                    network,
+                    da_run,
+                    lake_gage_crosswalk = network.usbr_lake_gage_crosswalk,
+                    res_source = 'usbr')
         
         self._reservoir_usgs_df = reservoir_usgs_df
         self._reservoir_usgs_param_df = reservoir_usgs_param_df
         self._reservoir_usace_df = reservoir_usace_df
         self._reservoir_usace_param_df = reservoir_usace_param_df
+        self._reservoir_usbr_df = reservoir_usbr_df
+        self._reservoir_usbr_param_df = reservoir_usbr_param_df
 
         # Trim the time-extent of the streamflow_da usgs_df
         # what happens if there are timeslice files missing on the front-end? 
@@ -567,9 +588,14 @@ class PersistenceDA(AbstractDA):
         - data_assimilation               (Object): Object containing all data assimilation information
             - reservoir_usgs_param_df  (DataFrame): USGS reservoir DA parameters
             - reservoir_usace_param_df (DataFrame): USACE reservoir DA parameters
+            - reservoir_usbr_param_df  (DataFrame): USBR reservoir DA parameters
         '''
         # get reservoir DA initial parameters for next loop itteration
-        self._reservoir_usgs_param_df, self._reservoir_usace_param_df = _set_persistence_reservoir_da_params(run_results)
+        (
+            self._reservoir_usgs_param_df,
+            self._reservoir_usace_param_df,
+            self._reservoir_usbr_param_df,
+        ) = _set_persistence_reservoir_da_params(run_results)
 
     def update_for_next_loop(self, network, da_run,):
         '''
@@ -669,6 +695,21 @@ class PersistenceDA(AbstractDA):
                 da_run,
                 lake_gage_crosswalk = network.usace_lake_gage_crosswalk,
                 res_source = 'usace')
+
+        # USBR
+        if (reservoir_da_parameters.get('reservoir_persistence_da') or {}).get('reservoir_persistence_usbr', False):
+            (
+                self._reservoir_usbr_df,
+                _,
+            ) = _create_reservoir_df(
+                data_assimilation_parameters,
+                reservoir_da_parameters,
+                streamflow_da_parameters,
+                run_parameters,
+                network,
+                da_run,
+                lake_gage_crosswalk = network.usbr_lake_gage_crosswalk,
+                res_source = 'usbr')
         
         # if there are no TimeSlice files available for hybrid reservoir DA in the next loop, 
         # but there are DA parameters from the previous loop, then create a
@@ -689,6 +730,15 @@ class PersistenceDA(AbstractDA):
                     self._reservoir_usace_df = pd.DataFrame(
                         data    = np.nan, 
                         index   = self.reservoir_usace_param_df.index, 
+                        columns = [network.t0]
+                    )
+
+            # USBR Reservoirs
+            if 7 in network.waterbody_types_dataframe['reservoir_type'].unique():
+                if self.reservoir_usbr_df.empty and len(self.reservoir_usbr_param_df.index) > 0:
+                    self._reservoir_usbr_df = pd.DataFrame(
+                        data    = np.nan,
+                        index   = self.reservoir_usbr_param_df.index,
                         columns = [network.t0]
                     )
 
@@ -1029,6 +1079,14 @@ class DataAssimilation(NudgingDA, PersistenceDA, RFCDA):
     @property
     def reservoir_usace_param_df(self):
         return self._reservoir_usace_param_df
+
+    @property
+    def reservoir_usbr_df(self):
+        return self._reservoir_usbr_df
+
+    @property
+    def reservoir_usbr_param_df(self):
+        return self._reservoir_usbr_param_df
     
     @property
     def reservoir_rfc_df(self):
@@ -1329,6 +1387,7 @@ def _set_persistence_reservoir_da_params(run_results):
     --------
     - reservoir_usgs_param_df (DataFrame): USGS reservoir DA parameters
     - reservoir_usace_param_df (DataFrame): USACE reservoir DA parameters
+    - reservoir_usbr_param_df  (DataFrame): USBR reservoir DA parameters (from r[10])
     '''
     
     reservoir_usgs_param_df = pd.DataFrame(data = [], 
@@ -1348,6 +1407,7 @@ def _set_persistence_reservoir_da_params(run_results):
     
     usgs_frames = []
     usace_frames = []
+    usbr_frames = []
     for r in run_results:
         
         if len(r[4][0]) > 0:
@@ -1363,6 +1423,13 @@ def _set_persistence_reservoir_da_params(run_results):
             tmp_usace['persistence_update_time'] = r[5][4]
             tmp_usace['persistence_index'] = r[5][3]
             usace_frames.append(tmp_usace)
+
+        if len(r[10][0]) > 0:
+            tmp_usbr = pd.DataFrame(data = r[10][1], index = r[10][0], columns = ['update_time'])
+            tmp_usbr['prev_persisted_outflow'] = r[10][2]
+            tmp_usbr['persistence_update_time'] = r[10][4]
+            tmp_usbr['persistence_index'] = r[10][3]
+            usbr_frames.append(tmp_usbr)
     
     if usgs_frames:
         reservoir_usgs_param_df = pd.concat(usgs_frames)
@@ -1378,7 +1445,14 @@ def _set_persistence_reservoir_da_params(run_results):
             columns=['update_time', 'prev_persisted_outflow', 'persistence_update_time', 'persistence_index']
         )
     
-    return reservoir_usgs_param_df, reservoir_usace_param_df
+    if usbr_frames:
+        reservoir_usbr_param_df = pd.concat(usbr_frames)
+    else:
+        reservoir_usbr_param_df = pd.DataFrame(
+            columns=['update_time', 'prev_persisted_outflow', 'persistence_update_time', 'persistence_index']
+        )
+
+    return reservoir_usgs_param_df, reservoir_usace_param_df, reservoir_usbr_param_df
 
 def _set_rfc_reservoir_da_params(reservoir_rfc_param_df, run_results):
     '''
