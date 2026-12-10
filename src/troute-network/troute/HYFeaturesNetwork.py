@@ -71,10 +71,11 @@ def read_geopkg(file_path, compute_parameters, waterbody_parameters, supernetwor
 
     data_assimilation_parameters = compute_parameters.get('data_assimilation_parameters', {})
     da = False
+    persistence_da = (data_assimilation_parameters.get('reservoir_da') or {}).get('reservoir_persistence_da') or {}
     if any([
         data_assimilation_parameters.get('streamflow_da', {}).get('streamflow_nudging', False),
-        data_assimilation_parameters.get('reservoir_da', {}).get('reservoir_persistence_usgs', False),
-        data_assimilation_parameters.get('reservoir_da', {}).get('reservoir_persistence_usace', False),
+        persistence_da.get('reservoir_persistence_usgs', False),
+        persistence_da.get('reservoir_persistence_usace', False),
         data_assimilation_parameters.get('reservoir_da', {}).get('reservoir_rfc_da', {}).get('reservoir_rfc_forecasts', False)
     ]):
         layers_to_read.append('hydrolocations')
