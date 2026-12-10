@@ -32,6 +32,20 @@ def _run(monkeypatch, tmp_path, edit):
     return loops
 
 
+@pytest.mark.parametrize("section", ["streamflow_da", "reservoir_da",
+                                     "reservoir_persistence_da", "reservoir_rfc_da"])
+def test_missing_da_section(monkeypatch, tmp_path, section):
+    def edit(compute):
+        da = compute["data_assimilation_parameters"]
+        if section in da:
+            del da[section]
+        else:
+            del da["reservoir_da"][section]
+        compute["forcing_parameters"]["nts"] = 12
+
+    assert len(_run(monkeypatch, tmp_path, edit)) == 1
+
+
 def test_usgs_reservoir_persistence_several_loops(monkeypatch, tmp_path):
     # No lake in this domain has a USGS gage; the loop update used to fail on that.
     def edit(compute):
