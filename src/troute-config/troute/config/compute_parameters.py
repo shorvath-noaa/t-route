@@ -359,6 +359,37 @@ class ReservoirDA(BaseModel):
     """
 
 
+class DiversionDA(BaseModel):
+    """
+    Parameters controlling diversion DA: an observed flow is moved from one flowpath
+    (the donor) to another (the receiver), for example the Old River Control Structure
+    taking water from the Mississippi into the Atchafalaya.
+
+    At the donor, the observed flow is subtracted from the lateral inflow, without a
+    floor, so the routing removes it from the river. At the receiver, the observed
+    flow is inserted directly, through the same path as streamflow nudging, whether
+    streamflow nudging is on or off. Insertion replaces the receiver's routed flow, so
+    the receiver should be a channel that carries little besides the diversion.
+    Observations are read from usgs_timeslices_folder. Used by the command-line
+    (file-based) run only.
+    """
+    diversion_file: Optional[FilePath] = None
+    """
+    CSV file with one row per diversion and the header donor_id,receiver_id,gage_id.
+    donor_id and receiver_id are hydrofabric flowpath ids (for example fp-335633; a
+    bare integer is also accepted), and gage_id is the USGS site number that measures
+    the diverted flow (for example 07381482). In flowline mode each flowpath id is
+    mapped to the flowpath's outlet flowline. Rows whose donor or receiver is not in
+    the routed network, or is part of a waterbody, are skipped with a warning.
+    Diversion DA is off when this is not set.
+    """
+    diversion_persist_days: int = Field(11, ge=0)
+    """
+    Days to hold the last observation of a diversion gage when it stops reporting,
+    counted from the time of that observation. 0 disables the hold.
+    """
+
+
 class DataAssimilationParameters(BaseModel, extra='ignore'):
     """
     Parameters controlling data assimilation.
@@ -402,6 +433,7 @@ class DataAssimilationParameters(BaseModel, extra='ignore'):
     
     streamflow_da: StreamflowDA = None
     reservoir_da: Optional[ReservoirDA] = None
+    diversion_da: Optional[DiversionDA] = None
 
     qc_threshold: float = Field(1, ge=0, le=1)
     """
